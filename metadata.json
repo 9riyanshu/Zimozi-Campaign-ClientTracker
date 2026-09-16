@@ -1,0 +1,6 @@
+{
+  "name": "Campaign & Client Tracker",
+  "description": "Operations workspace for marketing agencies to track clients, campaigns, deliverables, deadlines, and client approvals in one central place.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
