@@ -25,6 +25,7 @@ export const LoginView: React.FC = () => {
 
   return (
     <AuthLayout
+      scene="skyline"
       title="Campaign & Client Operations"
       subtitle="Sign in to your agency workspace to manage deliverables & approvals."
     >

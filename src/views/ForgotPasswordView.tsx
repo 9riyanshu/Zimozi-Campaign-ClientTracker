@@ -40,6 +40,7 @@ export const ForgotPasswordView: React.FC = () => {
 
   return (
     <AuthLayout
+      scene="skyline"
       title="Account Recovery"
       subtitle="Securely recover your agency workspace password in a few simple steps."
     >

@@ -94,6 +94,7 @@ export const SignupView: React.FC = () => {
 
   return (
     <AuthLayout
+      scene="campaign"
       title="Create Agency Account"
       subtitle="Join your team to manage client campaigns, deliverables & approvals in real-time."
     >

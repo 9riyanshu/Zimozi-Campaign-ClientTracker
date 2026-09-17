@@ -67,6 +67,7 @@ export const VerifyEmailView: React.FC = () => {
 
   return (
     <AuthLayout
+      scene="campaign"
       title="Verify Your Email"
       subtitle="Confirm your work email with Firebase so we can open your agency workspace."
     >
