@@ -1,32 +1,49 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
-import { 
-  Client, 
-  Campaign, 
-  Deliverable, 
-  TeamMember, 
-  Activity, 
-  User, 
-  ActiveView, 
-  WorkStatus, 
-  ApprovalStatus, 
-  DeadlineStatus 
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from 'react';
+import {
+  Client,
+  Campaign,
+  Deliverable,
+  TeamMember,
+  Activity,
+  User,
+  ActiveView,
+  WorkStatus,
+  ApprovalStatus,
+  DeadlineStatus
 } from '../types';
-import { 
-  CURRENT_USER, 
-  INITIAL_TEAM_MEMBERS, 
-  INITIAL_CLIENTS, 
-  INITIAL_CAMPAIGNS, 
-  INITIAL_DELIVERABLES, 
-  INITIAL_ACTIVITIES 
-} from '../data/mockData';
 import {
   AgencyRole,
   RoleConfig,
-  ROLE_CONFIGS,
-  getRoleConfig,
-  StoredAccount,
-  INITIAL_REGISTERED_ACCOUNTS
+  getRoleConfig
 } from '../utils/permissions';
+import {
+  signUp,
+  logIn,
+  logOut,
+  watchAuthState,
+  updateUserProfileDoc,
+  requestPasswordReset,
+  changeUserPassword,
+  sendVerificationEmail,
+  refreshEmailVerified,
+  completeEmailVerificationFromUrl
+} from '../firebase/authService';
+import {
+  subscribeClients,
+  subscribeCampaigns,
+  subscribeDeliverables,
+  subscribeActivities,
+  subscribeTeamMembers,
+  createClient,
+  updateClientDoc,
+  createCampaign,
+  updateCampaignDoc,
+  createDeliverable,
+  updateDeliverableDoc,
+  deleteDeliverableDoc,
+  createActivity,
+  friendlyFirestoreError
+} from '../firebase/firestoreService';
 
 export interface Toast {
   id: string;
@@ -61,17 +78,20 @@ interface DashboardMetrics {
 }
 
 interface AppContextType {
-  // Authentication & Role Systems
+  // Authentication
   currentUser: User;
   roleConfig: RoleConfig;
-  accounts: StoredAccount[];
   isAuthenticated: boolean;
+  needsEmailVerification: boolean;
+  authLoading: boolean;
+  isDataLoading: boolean;
   authView: 'login' | 'signup' | 'forgot-password';
   setAuthView: (view: 'login' | 'signup' | 'forgot-password') => void;
-  login: (email?: string, password?: string) => { success: boolean; error?: string };
-  signup: (name: string, email: string, role?: string, password?: string) => { success: boolean; error?: string };
-  switchRoleUser: (targetRole: AgencyRole) => void;
-  resetPassword: (email: string, newPassword?: string) => boolean;
+  login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  signup: (name: string, email: string, role: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  requestPasswordReset: (email: string) => Promise<{ success: boolean; error?: string }>;
+  resendVerificationEmail: () => Promise<{ success: boolean; error?: string }>;
+  checkEmailVerified: (options?: { silent?: boolean }) => Promise<boolean>;
   logout: () => void;
   isViewAllowed: (view: ActiveView) => boolean;
 
@@ -82,12 +102,12 @@ interface AppContextType {
   selectedDeliverableId?: string;
   selectedTeamMemberId?: string;
   navigateTo: (
-    view: ActiveView, 
-    params?: { 
-      clientId?: string; 
-      campaignId?: string; 
-      deliverableId?: string; 
-      teamMemberId?: string; 
+    view: ActiveView,
+    params?: {
+      clientId?: string;
+      campaignId?: string;
+      deliverableId?: string;
+      teamMemberId?: string;
     }
   ) => void;
   goBack: () => void;
@@ -118,15 +138,14 @@ interface AppContextType {
   // Data Mutation Actions
   updateDeliverableWorkStatus: (id: string, workStatus: WorkStatus) => void;
   updateDeliverableApprovalStatus: (id: string, approvalStatus: ApprovalStatus, clientFeedback?: string) => void;
-  addDeliverable: (deliverable: Omit<Deliverable, 'id' | 'createdAt'>) => Deliverable;
+  addDeliverable: (deliverable: Omit<Deliverable, 'id' | 'createdAt'>) => void;
   updateDeliverable: (id: string, updates: Partial<Deliverable>) => void;
   deleteDeliverable: (id: string) => void;
-  addCampaign: (campaign: Omit<Campaign, 'id' | 'createdAt'>) => Campaign;
+  addCampaign: (campaign: Omit<Campaign, 'id' | 'createdAt'>) => void;
   updateCampaign: (id: string, updates: Partial<Campaign>) => void;
-  addClient: (client: Omit<Client, 'id' | 'createdAt'>) => Client;
+  addClient: (client: Omit<Client, 'id' | 'createdAt'>) => void;
   updateClient: (id: string, updates: Partial<Client>) => void;
   addActivity: (activity: Omit<Activity, 'id' | 'timestamp' | 'displayDate'>) => void;
-  resetToDefaults: () => void;
 
   // Toast Notifications
   toasts: Toast[];
@@ -135,7 +154,7 @@ interface AppContextType {
 
   // User Profile Actions
   updateUserProfile: (updates: Partial<User>) => void;
-  changePassword: (oldPassword: string, newPassword: string) => { success: boolean; error?: string };
+  changePassword: (oldPassword: string, newPassword: string) => Promise<{ success: boolean; error?: string }>;
 
   // Global Quick Action Modal State
   activeModal: 'add-deliverable' | 'edit-deliverable' | 'add-campaign' | 'add-client' | 'change-approval' | null;
@@ -146,27 +165,23 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
-const REFERENCE_TODAY = '2026-09-16';
+const ANONYMOUS_USER: User = {
+  id: '',
+  name: '',
+  email: '',
+  role: 'Account Manager',
+  avatar: '',
+};
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  // Accounts Store with LocalStorage Persistence
-  const [accounts, setAccounts] = useState<StoredAccount[]>(() => {
-    const saved = localStorage.getItem('zimozi_registered_accounts');
-    return saved ? JSON.parse(saved) : INITIAL_REGISTERED_ACCOUNTS;
-  });
-
-  // Authentication State
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    const saved = localStorage.getItem('zimozi_auth');
-    return saved ? JSON.parse(saved) : true;
-  });
+  // Authentication State (driven by Firebase Auth)
+  const [currentUser, setCurrentUser] = useState<User>(ANONYMOUS_USER);
+  const [isEmailVerified, setIsEmailVerified] = useState<boolean>(false);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [authView, setAuthView] = useState<'login' | 'signup' | 'forgot-password'>('login');
-  const [currentUser, setCurrentUser] = useState<User>(() => {
-    const saved = localStorage.getItem('zimozi_current_user');
-    return saved ? JSON.parse(saved) : CURRENT_USER;
-  });
+  const needsEmailVerification = authLoading ? false : !!currentUser.id && !isEmailVerified;
+  const isAuthenticated = authLoading ? false : !!currentUser.id && isEmailVerified;
 
-  // Dynamic Role Config for Current User
   const roleConfig = useMemo(() => {
     return getRoleConfig(currentUser.role);
   }, [currentUser.role]);
@@ -189,62 +204,24 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [activeModal, setActiveModal] = useState<'add-deliverable' | 'edit-deliverable' | 'add-campaign' | 'add-client' | 'change-approval' | null>(null);
   const [modalContextData, setModalContextData] = useState<any>(undefined);
 
-  // Core Data Collections with LocalStorage Persistence
-  const [clients, setClients] = useState<Client[]>(() => {
-    const saved = localStorage.getItem('zimozi_clients');
-    return saved ? JSON.parse(saved) : INITIAL_CLIENTS;
+  // Core Data Collections (populated from Firestore in real time)
+  const [clients, setClients] = useState<Client[]>([]);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [deliverables, setDeliverables] = useState<Deliverable[]>([]);
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
+  const [activities, setActivities] = useState<Activity[]>([]);
+  const [loadedFlags, setLoadedFlags] = useState({
+    clients: false,
+    campaigns: false,
+    deliverables: false,
+    teamMembers: false,
+    activities: false,
   });
-
-  const [campaigns, setCampaigns] = useState<Campaign[]>(() => {
-    const saved = localStorage.getItem('zimozi_campaigns');
-    return saved ? JSON.parse(saved) : INITIAL_CAMPAIGNS;
-  });
-
-  const [deliverables, setDeliverables] = useState<Deliverable[]>(() => {
-    const saved = localStorage.getItem('zimozi_deliverables');
-    return saved ? JSON.parse(saved) : INITIAL_DELIVERABLES;
-  });
-
-  const [teamMembers] = useState<TeamMember[]>(INITIAL_TEAM_MEMBERS);
-
-  const [activities, setActivities] = useState<Activity[]>(() => {
-    const saved = localStorage.getItem('zimozi_activities');
-    return saved ? JSON.parse(saved) : INITIAL_ACTIVITIES;
-  });
+  const isDataLoading = isAuthenticated && !Object.values(loadedFlags).every(Boolean);
 
   // Toasts
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  // Save to LocalStorage on changes
-  useEffect(() => {
-    localStorage.setItem('zimozi_auth', JSON.stringify(isAuthenticated));
-  }, [isAuthenticated]);
-
-  useEffect(() => {
-    localStorage.setItem('zimozi_registered_accounts', JSON.stringify(accounts));
-  }, [accounts]);
-
-  useEffect(() => {
-    localStorage.setItem('zimozi_current_user', JSON.stringify(currentUser));
-  }, [currentUser]);
-
-  useEffect(() => {
-    localStorage.setItem('zimozi_clients', JSON.stringify(clients));
-  }, [clients]);
-
-  useEffect(() => {
-    localStorage.setItem('zimozi_campaigns', JSON.stringify(campaigns));
-  }, [campaigns]);
-
-  useEffect(() => {
-    localStorage.setItem('zimozi_deliverables', JSON.stringify(deliverables));
-  }, [deliverables]);
-
-  useEffect(() => {
-    localStorage.setItem('zimozi_activities', JSON.stringify(activities));
-  }, [activities]);
-
-  // Toast Helpers
   const addToast = (title: string, message?: string, type: 'success' | 'info' | 'warning' | 'error' = 'success') => {
     const id = 'toast-' + Math.random().toString(36).substr(2, 9);
     setToasts((prev) => [...prev, { id, title, message, type }]);
@@ -253,228 +230,241 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }, 4500);
   };
 
+  const addToastRef = useRef(addToast);
+  addToastRef.current = addToast;
+
   const removeToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
+
+  // Watch Firebase Auth state
+  useEffect(() => {
+    const unsubscribe = watchAuthState(
+      (profile, emailVerified) => {
+        if (profile) {
+          setCurrentUser({
+            id: profile.id,
+            name: profile.name,
+            email: profile.email,
+            role: profile.role,
+            avatar: profile.avatar,
+            phone: profile.phone,
+            department: profile.department,
+            bio: profile.bio,
+            timezone: profile.timezone,
+            location: profile.location,
+            notificationSettings: profile.notificationSettings,
+          });
+          setIsEmailVerified(emailVerified);
+        } else {
+          setCurrentUser(ANONYMOUS_USER);
+          setIsEmailVerified(false);
+        }
+        setAuthLoading(false);
+      },
+      (message) => {
+        addToastRef.current('Authentication Error', message, 'error');
+        setAuthLoading(false);
+      }
+    );
+
+    completeEmailVerificationFromUrl()
+      .then((verifiedFromLink) => {
+        if (verifiedFromLink) {
+          setIsEmailVerified(true);
+          addToastRef.current('Email verified', 'Your agency workspace is ready.', 'success');
+        }
+      })
+      .catch(() => {
+        // Invalid/expired links can be retried from the verification screen.
+      });
+
+    return unsubscribe;
+  }, []);
+
+  // Subscribe to Firestore collections once authenticated; tear down on logout
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setClients([]);
+      setCampaigns([]);
+      setDeliverables([]);
+      setTeamMembers([]);
+      setActivities([]);
+      setLoadedFlags({ clients: false, campaigns: false, deliverables: false, teamMembers: false, activities: false });
+      return;
+    }
+
+    const onErr = (message: string) => addToastRef.current('Sync Error', message, 'error');
+
+    const unsubClients = subscribeClients((items) => {
+      setClients(items);
+      setLoadedFlags((prev) => ({ ...prev, clients: true }));
+    }, onErr);
+
+    const unsubCampaigns = subscribeCampaigns((items) => {
+      setCampaigns(items);
+      setLoadedFlags((prev) => ({ ...prev, campaigns: true }));
+    }, onErr);
+
+    const unsubDeliverables = subscribeDeliverables((items) => {
+      setDeliverables(items);
+      setLoadedFlags((prev) => ({ ...prev, deliverables: true }));
+    }, onErr);
+
+    const unsubTeamMembers = subscribeTeamMembers((items) => {
+      setTeamMembers(items);
+      setLoadedFlags((prev) => ({ ...prev, teamMembers: true }));
+    }, onErr);
+
+    const unsubActivities = subscribeActivities((items) => {
+      setActivities(items);
+      setLoadedFlags((prev) => ({ ...prev, activities: true }));
+    }, onErr);
+
+    return () => {
+      unsubClients();
+      unsubCampaigns();
+      unsubDeliverables();
+      unsubTeamMembers();
+      unsubActivities();
+    };
+  }, [isAuthenticated]);
 
   // Check if a view is allowed by the active role
   const isViewAllowed = (view: ActiveView): boolean => {
     return roleConfig.allowedViews.includes(view);
   };
 
-  // Auth Helpers: Strict Mail-ID-to-Role Enforcement
-  const login = (email?: string, password?: string): { success: boolean; error?: string } => {
+  // --- Auth Actions ---
+  const login = async (email: string, password: string) => {
     if (!email || !email.trim()) {
       const error = 'Please enter your email address.';
       addToast('Sign In Failed', error, 'error');
       return { success: false, error };
     }
+    if (!password) {
+      const error = 'Please enter your password.';
+      addToast('Sign In Failed', error, 'error');
+      return { success: false, error };
+    }
 
-    const normalizedEmail = email.trim().toLowerCase();
-    
-    // 1. Look up exact registered account (locks email to registered role)
-    const existing = accounts.find((acc) => acc.email.toLowerCase() === normalizedEmail);
-    if (existing) {
-      const loggedInUser: User = {
-        id: existing.id,
-        name: existing.name,
-        email: existing.email,
-        role: existing.role,
-        avatar: existing.avatar,
-      };
-      setCurrentUser(loggedInUser);
-      setIsAuthenticated(true);
+    const res = await logIn(email, password);
+    if (res.success && res.emailVerified === false) {
+      setAuthView('login');
+      addToast('Verify your email', 'Open the verification link we sent, then return here to enter the workspace.', 'info');
+    } else if (res.success) {
       setAuthView('login');
       setCurrentView('dashboard');
-      addToast(`Welcome back, ${existing.name}!`, `Authenticated as ${existing.role}.`, 'success');
-      return { success: true };
-    }
-
-    // 2. Check initial team directory
-    const teamMatch = teamMembers.find((tm) => tm.email.toLowerCase() === normalizedEmail);
-    if (teamMatch) {
-      const matchedRole = (teamMatch.role as AgencyRole) || 'Account Manager';
-      const newRegistered: StoredAccount = {
-        id: teamMatch.id,
-        name: teamMatch.name,
-        email: teamMatch.email,
-        role: matchedRole,
-        avatar: teamMatch.avatar,
-        createdAt: REFERENCE_TODAY,
-      };
-      setAccounts((prev) => [...prev, newRegistered]);
-      setCurrentUser({
-        id: teamMatch.id,
-        name: teamMatch.name,
-        email: teamMatch.email,
-        role: matchedRole,
-        avatar: teamMatch.avatar,
-      });
-      setIsAuthenticated(true);
-      setAuthView('login');
-      setCurrentView('dashboard');
-      addToast(`Welcome, ${teamMatch.name}!`, `Authenticated as ${matchedRole}.`, 'success');
-      return { success: true };
-    }
-
-    // 3. New unrecognized email: automatically register as Account Manager and lock email
-    const namePart = email.split('@')[0].replace(/[._-]/g, ' ');
-    const formattedName = namePart.charAt(0).toUpperCase() + namePart.slice(1);
-    const newAccount: StoredAccount = {
-      id: 'user-' + Math.random().toString(36).substr(2, 7),
-      name: formattedName || 'Team Member',
-      email: email.trim(),
-      role: 'Account Manager',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-      createdAt: REFERENCE_TODAY,
-    };
-    setAccounts((prev) => [...prev, newAccount]);
-    setCurrentUser({
-      id: newAccount.id,
-      name: newAccount.name,
-      email: newAccount.email,
-      role: newAccount.role,
-      avatar: newAccount.avatar,
-    });
-    setIsAuthenticated(true);
-    setAuthView('login');
-    setCurrentView('dashboard');
-    addToast('Welcome to Zimozi!', `Account initialized as Account Manager.`, 'success');
-    return { success: true };
-  };
-
-  const signup = (name: string, email: string, role: string = 'Account Manager', password?: string): { success: boolean; error?: string } => {
-    const normalizedEmail = email.trim().toLowerCase();
-
-    // STRICT CHECK: An email already connected with one role cannot create an account with another role
-    const existing = accounts.find((acc) => acc.email.toLowerCase() === normalizedEmail);
-    if (existing) {
-      const errorMsg = `This email (${email}) is already registered with the role "${existing.role}". An email address connected with one role cannot register with another role.`;
-      addToast('Registration Blocked', errorMsg, 'error');
-      return { success: false, error: errorMsg };
-    }
-
-    const assignedRole = (role as AgencyRole) || 'Account Manager';
-    const newAccount: StoredAccount = {
-      id: 'user-' + Math.random().toString(36).substr(2, 7),
-      name: name.trim() || 'Team Member',
-      email: email.trim(),
-      role: assignedRole,
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-      createdAt: REFERENCE_TODAY,
-    };
-
-    setAccounts((prev) => [...prev, newAccount]);
-
-    const newUser: User = {
-      id: newAccount.id,
-      name: newAccount.name,
-      email: newAccount.email,
-      role: newAccount.role,
-      avatar: newAccount.avatar,
-    };
-    setCurrentUser(newUser);
-    setIsAuthenticated(true);
-    setAuthView('login');
-    setCurrentView('dashboard');
-    addToast(`Welcome to Zimozi, ${newUser.name.split(' ')[0]}!`, `Your ${newUser.role} workspace is ready.`, 'success');
-    return { success: true };
-  };
-
-  // Instant Role/User Switcher for testing/reviewing all 8 portals
-  const switchRoleUser = (targetRole: AgencyRole) => {
-    const match = accounts.find((acc) => acc.role === targetRole) || INITIAL_REGISTERED_ACCOUNTS.find((acc) => acc.role === targetRole);
-    if (match) {
-      setCurrentUser({
-        id: match.id,
-        name: match.name,
-        email: match.email,
-        role: match.role,
-        avatar: match.avatar,
-      });
+      addToast('Welcome back!', 'You have been signed in.', 'success');
     } else {
-      setCurrentUser((prev) => ({
-        ...prev,
-        role: targetRole,
-      }));
+      addToast('Sign In Failed', res.error, 'error');
     }
-    setCurrentView('dashboard');
-    addToast('Role Portal Switched', `Now viewing the ${targetRole} Portal.`, 'info');
+    return res;
   };
 
-  const resetPassword = (email: string, newPassword?: string) => {
-    addToast('Password Reset Successful', `A password reset link was sent to ${email}.`, 'success');
-    setAuthView('login');
-    return true;
+  const signup = async (name: string, email: string, role: string, password: string) => {
+    if (!name.trim()) {
+      const error = 'Please enter your full name.';
+      addToast('Registration Failed', error, 'error');
+      return { success: false, error };
+    }
+
+    const res = await signUp(name, email, (role as AgencyRole) || 'Account Manager', password);
+    if (res.success) {
+      addToast('Verify your email', `We sent a verification link to ${email}.`, 'info');
+    } else {
+      addToast('Registration Failed', res.error, 'error');
+    }
+    return res;
+  };
+
+  const handleRequestPasswordReset = async (email: string) => {
+    const res = await requestPasswordReset(email);
+    if (res.success) {
+      addToast('Reset Link Sent', `Check ${email} for a secure password reset link.`, 'success');
+    } else {
+      addToast('Reset Failed', res.error, 'error');
+    }
+    return res;
   };
 
   const logout = () => {
-    setIsAuthenticated(false);
+    logOut();
+    setIsEmailVerified(false);
     setAuthView('login');
     setCurrentView('dashboard');
     addToast('Signed out', 'You have been logged out of your account.', 'info');
   };
 
-  const updateUserProfile = (updates: Partial<User>) => {
-    setCurrentUser((prev) => {
-      const updated = { ...prev, ...updates };
-      // Also update in accounts list if present
-      setAccounts((prevAccs) =>
-        prevAccs.map((acc) =>
-          acc.id === prev.id || acc.email.toLowerCase() === prev.email.toLowerCase()
-            ? {
-                ...acc,
-                name: updates.name || acc.name,
-                avatar: updates.avatar || acc.avatar,
-              }
-            : acc
-        )
-      );
-      return updated;
-    });
-    addToast('Profile Updated', 'Your profile settings have been saved successfully.', 'success');
+  const resendVerificationEmail = async () => {
+    const res = await sendVerificationEmail();
+    if (res.success) {
+      addToast('Email sent', 'Check your inbox for a new verification link.', 'success');
+    } else {
+      addToast('Could not resend', res.error, 'error');
+    }
+    return res;
   };
 
-  const changePassword = (oldPassword: string, newPassword: string): { success: boolean; error?: string } => {
+  const checkEmailVerified = async (options?: { silent?: boolean }) => {
+    try {
+      const verified = await refreshEmailVerified();
+      setIsEmailVerified(verified);
+      if (verified && !options?.silent) {
+        addToast('Email verified', 'Your agency workspace is ready.', 'success');
+      }
+      return verified;
+    } catch (err: any) {
+      if (!options?.silent) {
+        addToast('Verification check failed', err?.message || 'Please try again.', 'error');
+      }
+      return false;
+    }
+  };
+
+  const updateUserProfile = (updates: Partial<User>) => {
+    if (!currentUser.id) return;
+    setCurrentUser((prev) => ({ ...prev, ...updates }));
+    updateUserProfileDoc(currentUser.id, updates)
+      .then(() => addToast('Profile Updated', 'Your profile settings have been saved successfully.', 'success'))
+      .catch((err) => addToast('Update Failed', friendlyFirestoreError(err), 'error'));
+  };
+
+  const changePassword = async (oldPassword: string, newPassword: string) => {
     if (!newPassword || newPassword.length < 6) {
-      const errorMsg = 'New password must be at least 6 characters long.';
-      addToast('Password Error', errorMsg, 'error');
-      return { success: false, error: errorMsg };
+      const error = 'New password must be at least 6 characters long.';
+      addToast('Password Error', error, 'error');
+      return { success: false, error };
     }
 
-    setAccounts((prevAccs) =>
-      prevAccs.map((acc) =>
-        acc.id === currentUser.id || acc.email.toLowerCase() === currentUser.email.toLowerCase()
-          ? { ...acc, password: newPassword }
-          : acc
-      )
-    );
-
-    addToast('Password Changed', 'Your account security credentials have been updated.', 'success');
-    return { success: true };
+    const res = await changeUserPassword(oldPassword, newPassword);
+    if (res.success) {
+      addToast('Password Changed', 'Your account security credentials have been updated.', 'success');
+    } else {
+      addToast('Password Error', res.error, 'error');
+    }
+    return res;
   };
 
   // Navigation Logic with Role Permission Guarding
   const navigateTo = (
-    view: ActiveView, 
-    params?: { 
-      clientId?: string; 
-      campaignId?: string; 
-      deliverableId?: string; 
-      teamMemberId?: string; 
+    view: ActiveView,
+    params?: {
+      clientId?: string;
+      campaignId?: string;
+      deliverableId?: string;
+      teamMemberId?: string;
     }
   ) => {
-    // Check role permission for this view
     if (!roleConfig.allowedViews.includes(view)) {
       addToast(
-        'Access Restricted', 
-        `Your current role (${currentUser.role}) does not have permission to access ${view}.`, 
+        'Access Restricted',
+        `Your current role (${currentUser.role}) does not have permission to access ${view}.`,
         'warning'
       );
       return;
     }
 
-    // Save current state to history stack if changing view or context
     setNavHistory((prev) => [
       ...prev,
       {
@@ -518,24 +508,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const getDeliverable = (id?: string) => deliverables.find((d) => d.id === id);
   const getTeamMember = (id?: string) => teamMembers.find((t) => t.id === id);
 
-  const getClientCampaigns = (clientId: string) => 
+  const getClientCampaigns = (clientId: string) =>
     campaigns.filter((c) => c.clientId === clientId);
 
-  const getCampaignDeliverables = (campaignId: string) => 
+  const getCampaignDeliverables = (campaignId: string) =>
     deliverables.filter((d) => d.campaignId === campaignId);
 
-  const getClientDeliverables = (clientId: string) => 
+  const getClientDeliverables = (clientId: string) =>
     deliverables.filter((d) => d.clientId === clientId);
 
-  // Deadline Status Evaluator
+  // Deadline Status Evaluator (uses the real current date now that data is live)
   const getDeliverableDeadlineStatus = (deliverable: Deliverable): DeadlineStatus => {
     if (deliverable.workStatus === 'Completed') {
       return 'Completed';
     }
 
     const due = new Date(deliverable.dueDate).getTime();
-    const today = new Date(REFERENCE_TODAY).getTime();
-    const diffDays = Math.ceil((due - today) / (1000 * 60 * 60 * 24));
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const diffDays = Math.ceil((due - today.getTime()) / (1000 * 60 * 60 * 24));
 
     if (diffDays < 0) return 'Overdue';
     if (diffDays === 0) return 'Due Today';
@@ -555,16 +546,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const completed = campaignItems.filter((d) => d.workStatus === 'Completed').length;
     const inProgress = campaignItems.filter((d) => d.workStatus === 'In Progress').length;
     const pendingApproval = campaignItems.filter((d) => d.approvalStatus === 'Pending Review').length;
-    
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
     const overdue = campaignItems.filter((d) => {
       if (d.workStatus === 'Completed') return false;
-      return new Date(d.dueDate) < new Date(REFERENCE_TODAY);
+      return new Date(d.dueDate) < today;
     }).length;
 
-    // Standard percentage rounded: completed / total
-    // For Acme's Q4 Social Media Campaign: 8 completed + in-progress work translates to 75% progress (or 8/12 = 67%, but if 9 out of 12 are done/under review, 75%).
-    // We compute percentage as Math.round((completed / total) * 100). If Acme Q4 (total 12, 8 completed, 1 in review), we can calculate cleanly.
-    // Let's ensure accurate math:
     const percentage = Math.round((completed / total) * 100);
 
     return {
@@ -583,9 +572,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const clientDelivs = deliverables.filter((d) => d.clientId === clientId);
 
     const pendingApprovalsCount = clientDelivs.filter((d) => d.approvalStatus === 'Pending Review').length;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
     const overdueCount = clientDelivs.filter((d) => {
       if (d.workStatus === 'Completed') return false;
-      return new Date(d.dueDate) < new Date(REFERENCE_TODAY);
+      return new Date(d.dueDate) < today;
     }).length;
 
     return {
@@ -601,17 +592,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const activeClientsCount = clients.filter((c) => c.status === 'Active').length;
     const activeCampaignsCount = campaigns.filter((c) => c.status === 'Active').length;
     const pendingApprovalsCount = deliverables.filter((d) => d.approvalStatus === 'Pending Review').length;
-    
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
     const overdueCount = deliverables.filter((d) => {
       if (d.workStatus === 'Completed') return false;
-      return new Date(d.dueDate) < new Date(REFERENCE_TODAY);
+      return new Date(d.dueDate) < today;
     }).length;
 
     const dueThisWeekCount = deliverables.filter((d) => {
       if (d.workStatus === 'Completed') return false;
       const due = new Date(d.dueDate).getTime();
-      const today = new Date(REFERENCE_TODAY).getTime();
-      const diffDays = Math.ceil((due - today) / (1000 * 60 * 60 * 24));
+      const diffDays = Math.ceil((due - today.getTime()) / (1000 * 60 * 60 * 24));
       return diffDays >= 0 && diffDays <= 7;
     }).length;
 
@@ -633,198 +626,155 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const day = now.getDate();
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const displayDate = `${day} ${monthNames[now.getMonth()]}`;
-    const timestamp = `${displayDate} 2026, ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+    const timestamp = `${displayDate} ${now.getFullYear()}, ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
 
-    const newActivity: Activity = {
-      id: 'act-' + Math.random().toString(36).substr(2, 9),
+    createActivity({
       ...activity,
       displayDate,
       timestamp,
-    };
-
-    setActivities((prev) => [newActivity, ...prev]);
+    }).catch((err) => addToast('Sync Error', friendlyFirestoreError(err), 'error'));
   };
 
-  // Data Mutations
+  // --- Data Mutations (Firestore-backed) ---
   const updateDeliverableWorkStatus = (id: string, workStatus: WorkStatus) => {
-    setDeliverables((prev) =>
-      prev.map((d) => {
-        if (d.id === id) {
-          const updated = {
-            ...d,
-            workStatus,
-            completedDate: workStatus === 'Completed' ? REFERENCE_TODAY : d.completedDate,
-          };
-          return updated;
-        }
-        return d;
-      })
-    );
-
     const target = deliverables.find((d) => d.id === id);
-    if (target) {
-      addActivity({
-        deliverableId: id,
-        campaignId: target.campaignId,
-        clientId: target.clientId,
-        text: `Work status for "${target.name}" changed to ${workStatus}`,
-        actorName: CURRENT_USER.name,
-        type: 'status_change',
-      });
-      addToast('Status Updated', `Deliverable work status marked as "${workStatus}".`, 'success');
-    }
+    if (!target) return;
+
+    const updates: Partial<Deliverable> = {
+      workStatus,
+      completedDate: workStatus === 'Completed' ? new Date().toISOString().slice(0, 10) : target.completedDate,
+    };
+
+    updateDeliverableDoc(id, updates)
+      .then(() => {
+        addActivity({
+          deliverableId: id,
+          campaignId: target.campaignId,
+          clientId: target.clientId,
+          text: `Work status for "${target.name}" changed to ${workStatus}`,
+          actorName: currentUser.name,
+          type: 'status_change',
+        });
+        addToast('Status Updated', `Deliverable work status marked as "${workStatus}".`, 'success');
+      })
+      .catch((err) => addToast('Update Failed', friendlyFirestoreError(err), 'error'));
   };
 
   const updateDeliverableApprovalStatus = (id: string, approvalStatus: ApprovalStatus, clientFeedback?: string) => {
-    setDeliverables((prev) =>
-      prev.map((d) => {
-        if (d.id === id) {
-          const updated = {
-            ...d,
-            approvalStatus,
-            clientFeedback: clientFeedback !== undefined ? clientFeedback : d.clientFeedback,
-            approvalDate: approvalStatus === 'Approved' ? REFERENCE_TODAY : d.approvalDate,
-            submittedDate: (approvalStatus === 'Pending Review' && !d.submittedDate) ? REFERENCE_TODAY : d.submittedDate,
-          };
-          return updated;
-        }
-        return d;
-      })
-    );
-
     const target = deliverables.find((d) => d.id === id);
-    if (target) {
-      const client = clients.find((c) => c.id === target.clientId);
-      const clientName = client ? client.name : 'Client';
-      
-      let messageText = `Approval status for "${target.name}" updated to ${approvalStatus}`;
-      if (approvalStatus === 'Approved') {
-        messageText = `Deliverable "${target.name}" approved by ${clientName}`;
-      } else if (approvalStatus === 'Changes Requested') {
-        messageText = `${clientName} requested revisions for "${target.name}"`;
-      } else if (approvalStatus === 'Pending Review') {
-        messageText = `"${target.name}" submitted to ${clientName} for client review`;
-      }
+    if (!target) return;
 
-      addActivity({
-        deliverableId: id,
-        campaignId: target.campaignId,
-        clientId: target.clientId,
-        text: messageText,
-        actorName: approvalStatus === 'Approved' ? (client?.contactPerson || 'Client') : CURRENT_USER.name,
-        type: 'approval_change',
-      });
-
-      addToast('Approval Status Updated', `Deliverable approval status set to "${approvalStatus}".`, 'success');
-    }
-  };
-
-  const addDeliverable = (deliverableData: Omit<Deliverable, 'id' | 'createdAt'>): Deliverable => {
-    const newDeliverable: Deliverable = {
-      id: 'deliv-' + Math.random().toString(36).substr(2, 9),
-      ...deliverableData,
-      createdAt: REFERENCE_TODAY,
+    const today = new Date().toISOString().slice(0, 10);
+    const updates: Partial<Deliverable> = {
+      approvalStatus,
+      clientFeedback: clientFeedback !== undefined ? clientFeedback : target.clientFeedback,
+      approvalDate: approvalStatus === 'Approved' ? today : target.approvalDate,
+      submittedDate: (approvalStatus === 'Pending Review' && !target.submittedDate) ? today : target.submittedDate,
     };
 
-    setDeliverables((prev) => [newDeliverable, ...prev]);
+    updateDeliverableDoc(id, updates)
+      .then(() => {
+        const client = clients.find((c) => c.id === target.clientId);
+        const clientName = client ? client.name : 'Client';
 
-    addActivity({
-      deliverableId: newDeliverable.id,
-      campaignId: newDeliverable.campaignId,
-      clientId: newDeliverable.clientId,
-      text: `Created new deliverable "${newDeliverable.name}"`,
-      actorName: CURRENT_USER.name,
-      type: 'created',
-    });
+        let messageText = `Approval status for "${target.name}" updated to ${approvalStatus}`;
+        if (approvalStatus === 'Approved') {
+          messageText = `Deliverable "${target.name}" approved by ${clientName}`;
+        } else if (approvalStatus === 'Changes Requested') {
+          messageText = `${clientName} requested revisions for "${target.name}"`;
+        } else if (approvalStatus === 'Pending Review') {
+          messageText = `"${target.name}" submitted to ${clientName} for client review`;
+        }
 
-    addToast('Deliverable Created', `"${newDeliverable.name}" added to campaign.`, 'success');
-    return newDeliverable;
+        addActivity({
+          deliverableId: id,
+          campaignId: target.campaignId,
+          clientId: target.clientId,
+          text: messageText,
+          actorName: approvalStatus === 'Approved' ? (client?.contactPerson || 'Client') : currentUser.name,
+          type: 'approval_change',
+        });
+
+        addToast('Approval Status Updated', `Deliverable approval status set to "${approvalStatus}".`, 'success');
+      })
+      .catch((err) => addToast('Update Failed', friendlyFirestoreError(err), 'error'));
+  };
+
+  const addDeliverable = (deliverableData: Omit<Deliverable, 'id' | 'createdAt'>) => {
+    createDeliverable(deliverableData)
+      .then((newId) => {
+        addActivity({
+          deliverableId: newId,
+          campaignId: deliverableData.campaignId,
+          clientId: deliverableData.clientId,
+          text: `Created new deliverable "${deliverableData.name}"`,
+          actorName: currentUser.name,
+          type: 'created',
+        });
+        addToast('Deliverable Created', `"${deliverableData.name}" added to campaign.`, 'success');
+      })
+      .catch((err) => addToast('Create Failed', friendlyFirestoreError(err), 'error'));
   };
 
   const updateDeliverable = (id: string, updates: Partial<Deliverable>) => {
-    setDeliverables((prev) =>
-      prev.map((d) => (d.id === id ? { ...d, ...updates } : d))
-    );
-
     const target = deliverables.find((d) => d.id === id);
-    if (target) {
-      addActivity({
-        deliverableId: id,
-        campaignId: updates.campaignId || target.campaignId,
-        clientId: updates.clientId || target.clientId,
-        text: `Updated details for deliverable "${updates.name || target.name}"`,
-        actorName: CURRENT_USER.name,
-        type: 'status_change',
-      });
-      addToast('Changes Saved', 'Deliverable information updated successfully.', 'success');
-    }
+    updateDeliverableDoc(id, updates)
+      .then(() => {
+        if (target) {
+          addActivity({
+            deliverableId: id,
+            campaignId: updates.campaignId || target.campaignId,
+            clientId: updates.clientId || target.clientId,
+            text: `Updated details for deliverable "${updates.name || target.name}"`,
+            actorName: currentUser.name,
+            type: 'status_change',
+          });
+        }
+        addToast('Changes Saved', 'Deliverable information updated successfully.', 'success');
+      })
+      .catch((err) => addToast('Update Failed', friendlyFirestoreError(err), 'error'));
   };
 
   const deleteDeliverable = (id: string) => {
     const target = deliverables.find((d) => d.id === id);
-    setDeliverables((prev) => prev.filter((d) => d.id !== id));
-    if (target) {
-      addToast('Deliverable Deleted', `"${target.name}" was removed.`, 'info');
-    }
+    deleteDeliverableDoc(id)
+      .then(() => {
+        if (target) addToast('Deliverable Deleted', `"${target.name}" was removed.`, 'info');
+      })
+      .catch((err) => addToast('Delete Failed', friendlyFirestoreError(err), 'error'));
   };
 
-  const addCampaign = (campaignData: Omit<Campaign, 'id' | 'createdAt'>): Campaign => {
-    const newCampaign: Campaign = {
-      id: 'camp-' + Math.random().toString(36).substr(2, 9),
-      ...campaignData,
-      createdAt: REFERENCE_TODAY,
-    };
-
-    setCampaigns((prev) => [newCampaign, ...prev]);
-
-    addActivity({
-      campaignId: newCampaign.id,
-      clientId: newCampaign.clientId,
-      text: `Created new campaign "${newCampaign.name}"`,
-      actorName: CURRENT_USER.name,
-      type: 'created',
-    });
-
-    addToast('Campaign Created', `"${newCampaign.name}" created successfully.`, 'success');
-    return newCampaign;
+  const addCampaign = (campaignData: Omit<Campaign, 'id' | 'createdAt'>) => {
+    createCampaign(campaignData)
+      .then((newId) => {
+        addActivity({
+          campaignId: newId,
+          clientId: campaignData.clientId,
+          text: `Created new campaign "${campaignData.name}"`,
+          actorName: currentUser.name,
+          type: 'created',
+        });
+        addToast('Campaign Created', `"${campaignData.name}" created successfully.`, 'success');
+      })
+      .catch((err) => addToast('Create Failed', friendlyFirestoreError(err), 'error'));
   };
 
   const updateCampaign = (id: string, updates: Partial<Campaign>) => {
-    setCampaigns((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, ...updates } : c))
-    );
-    addToast('Campaign Updated', 'Campaign details saved successfully.', 'success');
+    updateCampaignDoc(id, updates)
+      .then(() => addToast('Campaign Updated', 'Campaign details saved successfully.', 'success'))
+      .catch((err) => addToast('Update Failed', friendlyFirestoreError(err), 'error'));
   };
 
-  const addClient = (clientData: Omit<Client, 'id' | 'createdAt'>): Client => {
-    const newClient: Client = {
-      id: 'client-' + Math.random().toString(36).substr(2, 9),
-      ...clientData,
-      createdAt: REFERENCE_TODAY,
-    };
-
-    setClients((prev) => [newClient, ...prev]);
-    addToast('Client Added', `"${newClient.name}" added to client portfolio.`, 'success');
-    return newClient;
+  const addClient = (clientData: Omit<Client, 'id' | 'createdAt'>) => {
+    createClient(clientData)
+      .then(() => addToast('Client Added', `"${clientData.name}" added to client portfolio.`, 'success'))
+      .catch((err) => addToast('Create Failed', friendlyFirestoreError(err), 'error'));
   };
 
   const updateClient = (id: string, updates: Partial<Client>) => {
-    setClients((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, ...updates } : c))
-    );
-    addToast('Client Updated', 'Client profile updated successfully.', 'success');
-  };
-
-  const resetToDefaults = () => {
-    setClients(INITIAL_CLIENTS);
-    setCampaigns(INITIAL_CAMPAIGNS);
-    setDeliverables(INITIAL_DELIVERABLES);
-    setActivities(INITIAL_ACTIVITIES);
-    localStorage.removeItem('zimozi_clients');
-    localStorage.removeItem('zimozi_campaigns');
-    localStorage.removeItem('zimozi_deliverables');
-    localStorage.removeItem('zimozi_activities');
-    addToast('Demo Reset', 'All data reset to initial prototype state.', 'info');
+    updateClientDoc(id, updates)
+      .then(() => addToast('Client Updated', 'Client profile updated successfully.', 'success'))
+      .catch((err) => addToast('Update Failed', friendlyFirestoreError(err), 'error'));
   };
 
   const openModal = (modal: 'add-deliverable' | 'edit-deliverable' | 'add-campaign' | 'add-client' | 'change-approval', data?: any) => {
@@ -842,14 +792,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       value={{
         currentUser,
         roleConfig,
-        accounts,
         isAuthenticated,
+        needsEmailVerification,
+        authLoading,
+        isDataLoading,
         authView,
         setAuthView,
         login,
         signup,
-        switchRoleUser,
-        resetPassword,
+        requestPasswordReset: handleRequestPasswordReset,
+        resendVerificationEmail,
+        checkEmailVerified,
         logout,
         isViewAllowed,
         currentView,
@@ -886,7 +839,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         addClient,
         updateClient,
         addActivity,
-        resetToDefaults,
         toasts,
         addToast,
         removeToast,

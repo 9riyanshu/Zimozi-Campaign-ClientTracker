@@ -1,20 +1,23 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { AuthLayout } from '../components/AuthLayout';
-import { Lock, Mail, ArrowRight, Eye, EyeOff, AlertCircle } from 'lucide-react';
+import { Lock, Mail, ArrowRight, Eye, EyeOff, AlertCircle, RefreshCw } from 'lucide-react';
 
 export const LoginView: React.FC = () => {
   const { login, setAuthView } = useApp();
-  const [email, setEmail] = useState('demo@agency.com');
-  const [password, setPassword] = useState('demo123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const res = login(email, password);
+    setIsSubmitting(true);
+    const res = await login(email, password);
+    setIsSubmitting(false);
     if (!res.success && res.error) {
       setError(res.error);
     }
@@ -102,10 +105,20 @@ export const LoginView: React.FC = () => {
 
         <button
           type="submit"
-          className="w-full mt-2 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-bold text-white bg-[#16B296] hover:bg-[#118C76] shadow-md shadow-[#16B296]/20 transition-all font-['Montserrat'] cursor-pointer"
+          disabled={isSubmitting}
+          className="w-full mt-2 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-bold text-white bg-[#16B296] hover:bg-[#118C76] shadow-md shadow-[#16B296]/20 transition-all font-['Montserrat'] cursor-pointer disabled:opacity-50"
         >
-          <span>Sign In</span>
-          <ArrowRight className="w-4 h-4" />
+          {isSubmitting ? (
+            <>
+              <RefreshCw className="w-4 h-4 animate-spin" />
+              <span>Signing In...</span>
+            </>
+          ) : (
+            <>
+              <span>Sign In</span>
+              <ArrowRight className="w-4 h-4" />
+            </>
+          )}
         </button>
       </form>
 

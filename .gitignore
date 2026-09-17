@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+.firebase/
+*.local
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+pubsub-debug.log
+database-debug.log

@@ -41,7 +41,8 @@ export const DeliverableDetailsView: React.FC = () => {
     goBack, 
     openModal,
     getDeliverableDeadlineStatus,
-    deleteDeliverable
+    deleteDeliverable,
+    roleConfig
   } = useApp();
 
   const deliverable = getDeliverable(selectedDeliverableId);
@@ -92,6 +93,13 @@ export const DeliverableDetailsView: React.FC = () => {
     );
   };
 
+  const handleDelete = () => {
+    if (window.confirm(`Delete "${deliverable.name}"? This cannot be undone.`)) {
+      deleteDeliverable(deliverable.id);
+      goBack();
+    }
+  };
+
   return (
     <div className="space-y-6 pb-12 font-['Montserrat']">
       {/* Top Back Navigation Bar */}
@@ -105,13 +113,24 @@ export const DeliverableDetailsView: React.FC = () => {
         </button>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => openModal('edit-deliverable', { deliverableId: deliverable.id })}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-all"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-            <span>Edit Deliverable</span>
-          </button>
+          {roleConfig.canEditDeliverableDetails && (
+            <button
+              onClick={() => openModal('edit-deliverable', { deliverableId: deliverable.id })}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-all"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>Edit Deliverable</span>
+            </button>
+          )}
+          {roleConfig.canDeleteDeliverables && (
+            <button
+              onClick={handleDelete}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold transition-all"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -245,50 +264,68 @@ export const DeliverableDetailsView: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {(['Not Required', 'Pending Submission', 'Pending Review', 'Changes Requested', 'Approved'] as ApprovalStatus[]).map((st) => (
-              <button
-                key={st}
-                onClick={() => updateDeliverableApprovalStatus(deliverable.id, st)}
-                className={`py-2 px-2.5 rounded-xl border text-xs font-semibold transition-all ${
-                  deliverable.approvalStatus === st
-                    ? st === 'Approved'
-                      ? 'bg-[#16B296] text-white border-[#16B296] shadow-xs'
-                      : st === 'Changes Requested'
-                      ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                      : 'bg-amber-600 text-white border-amber-600 shadow-xs'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {st}
-              </button>
-            ))}
+            {(['Not Required', 'Pending Submission', 'Pending Review', 'Changes Requested', 'Approved'] as ApprovalStatus[]).map((st) => {
+              const isSignOffDecision = st === 'Approved' || st === 'Changes Requested';
+              const disabled = isSignOffDecision && !roleConfig.canClientSignOff;
+              return (
+                <button
+                  key={st}
+                  disabled={disabled}
+                  title={disabled ? 'Your role is not authorized to record client sign-off decisions.' : undefined}
+                  onClick={() => !disabled && updateDeliverableApprovalStatus(deliverable.id, st)}
+                  className={`py-2 px-2.5 rounded-xl border text-xs font-semibold transition-all ${
+                    disabled
+                      ? 'bg-slate-50 text-slate-300 border-slate-200 cursor-not-allowed'
+                      : deliverable.approvalStatus === st
+                      ? st === 'Approved'
+                        ? 'bg-[#16B296] text-white border-[#16B296] shadow-xs'
+                        : st === 'Changes Requested'
+                        ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                        : 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {st}
+                </button>
+              );
+            })}
           </div>
 
           {/* Quick Approval Action CTAs */}
           <div className="pt-2 flex flex-wrap items-center gap-2">
-            <button
-              onClick={handleQuickApprove}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#16B296] hover:bg-[#118C76] text-white rounded-lg text-xs font-semibold shadow-xs transition-all"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Approve (Client Signed Off)</span>
-            </button>
+            {roleConfig.canClientSignOff ? (
+              <>
+                <button
+                  onClick={handleQuickApprove}
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#16B296] hover:bg-[#118C76] text-white rounded-lg text-xs font-semibold shadow-xs transition-all"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Approve (Client Signed Off)</span>
+                </button>
 
-            <button
-              onClick={handleQuickRequestChanges}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold transition-all"
-            >
-              <AlertCircle className="w-3.5 h-3.5" />
-              <span>Record Client Changes</span>
-            </button>
+                <button
+                  onClick={handleQuickRequestChanges}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold transition-all"
+                >
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  <span>Record Client Changes</span>
+                </button>
+              </>
+            ) : (
+              <p className="text-[11px] text-slate-400 italic">
+                Client sign-off decisions require Account Manager, Creative Director, or Client Partner access.
+              </p>
+            )}
 
-            <button
-              onClick={handleQuickSubmitReview}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-all"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>Submit for Review</span>
-            </button>
+            {roleConfig.canSubmitApproval && (
+              <button
+                onClick={handleQuickSubmitReview}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-all"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Submit for Review</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

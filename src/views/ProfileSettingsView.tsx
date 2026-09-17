@@ -41,9 +41,8 @@ export const ProfileSettingsView: React.FC = () => {
     currentUser, 
     roleConfig, 
     updateUserProfile, 
-    changePassword, 
-    addToast,
-    resetToDefaults
+    changePassword,
+    addToast
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('personal');
@@ -97,7 +96,7 @@ export const ProfileSettingsView: React.FC = () => {
     addToast('Preferences Saved', 'Notification settings updated.', 'success');
   };
 
-  const handleChangePassword = (e: React.FormEvent) => {
+  const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPassword || newPassword.length < 6) {
       addToast('Password Error', 'Password must be at least 6 characters.', 'error');
@@ -108,7 +107,7 @@ export const ProfileSettingsView: React.FC = () => {
       return;
     }
 
-    const res = changePassword(currentPassword, newPassword);
+    const res = await changePassword(currentPassword, newPassword);
     if (res.success) {
       setCurrentPassword('');
       setNewPassword('');
@@ -736,22 +735,6 @@ export const ProfileSettingsView: React.FC = () => {
               <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-100/60 px-2.5 py-1 rounded-full">
                 This Device
               </span>
-            </div>
-
-            <div className="pt-2 flex items-center justify-between">
-              <div>
-                <p className="text-xs font-bold text-slate-800">Reset Local Storage Cache</p>
-                <p className="text-[11px] text-slate-500">
-                  Restore default initial campaign and deliverable test fixtures.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={resetToDefaults}
-                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 rounded-xl transition-all cursor-pointer"
-              >
-                Reset Prototype Data
-              </button>
             </div>
           </div>
         </div>

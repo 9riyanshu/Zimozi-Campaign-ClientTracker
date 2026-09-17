@@ -6,10 +6,11 @@ import {
   Mail, 
   User as UserIcon, 
   Briefcase, 
-  ArrowRight, 
-  Eye, 
-  EyeOff, 
-  AlertCircle
+  ArrowRight,
+  Eye,
+  EyeOff,
+  AlertCircle,
+  RefreshCw
 } from 'lucide-react';
 
 const AGENCY_ROLES = [
@@ -52,8 +53,9 @@ export const SignupView: React.FC = () => {
   };
 
   const strength = getPasswordStrength(password);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError(null);
 
@@ -82,7 +84,9 @@ export const SignupView: React.FC = () => {
       return;
     }
 
-    const res = signup(fullName, email, role, password);
+    setIsSubmitting(true);
+    const res = await signup(fullName, email, role, password);
+    setIsSubmitting(false);
     if (!res.success && res.error) {
       setValidationError(res.error);
     }
@@ -252,10 +256,20 @@ export const SignupView: React.FC = () => {
         {/* Submit CTA */}
         <button
           type="submit"
-          className="w-full mt-3 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-bold text-white bg-[#16B296] hover:bg-[#118C76] shadow-md shadow-[#16B296]/20 transition-all font-['Montserrat'] cursor-pointer"
+          disabled={isSubmitting}
+          className="w-full mt-3 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-bold text-white bg-[#16B296] hover:bg-[#118C76] shadow-md shadow-[#16B296]/20 transition-all font-['Montserrat'] cursor-pointer disabled:opacity-50"
         >
-          <span>Create Account</span>
-          <ArrowRight className="w-4 h-4" />
+          {isSubmitting ? (
+            <>
+              <RefreshCw className="w-4 h-4 animate-spin" />
+              <span>Creating Account...</span>
+            </>
+          ) : (
+            <>
+              <span>Create Account</span>
+              <ArrowRight className="w-4 h-4" />
+            </>
+          )}
         </button>
       </form>
 

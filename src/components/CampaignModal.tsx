@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { CampaignType, CampaignStatus } from '../types';
 import { X, AlertCircle } from 'lucide-react';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 export const CampaignModal: React.FC = () => {
   const { 
@@ -80,11 +81,19 @@ export const CampaignModal: React.FC = () => {
     closeModal();
   };
 
+  useEscapeKey(isOpen, closeModal);
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden font-['Montserrat']">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150"
+      onClick={closeModal}
+    >
+      <div
+        className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden font-['Montserrat']"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
           <div>

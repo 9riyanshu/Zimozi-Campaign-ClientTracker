@@ -35,7 +35,8 @@ export const ClientDetailsView: React.FC = () => {
     navigateTo, 
     goBack,
     openModal,
-    getDeliverableDeadlineStatus
+    getDeliverableDeadlineStatus,
+    roleConfig
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'campaigns' | 'deliverables'>('campaigns');
@@ -73,20 +74,24 @@ export const ClientDetailsView: React.FC = () => {
         </button>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => openModal('add-campaign', { clientId: client.id })}
-            className="flex items-center gap-1 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-all"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Campaign</span>
-          </button>
-          <button
-            onClick={() => openModal('add-deliverable', { clientId: client.id })}
-            className="flex items-center gap-1 px-3 py-1.5 bg-[#16B296] hover:bg-[#118C76] text-white rounded-lg text-xs font-semibold shadow-xs transition-all"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Deliverable</span>
-          </button>
+          {roleConfig.canManageCampaigns && (
+            <button
+              onClick={() => openModal('add-campaign', { clientId: client.id })}
+              className="flex items-center gap-1 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-all"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New Campaign</span>
+            </button>
+          )}
+          {roleConfig.canCreateDeliverables && (
+            <button
+              onClick={() => openModal('add-deliverable', { clientId: client.id })}
+              className="flex items-center gap-1 px-3 py-1.5 bg-[#16B296] hover:bg-[#118C76] text-white rounded-lg text-xs font-semibold shadow-xs transition-all"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Deliverable</span>
+            </button>
+          )}
         </div>
       </div>
 

@@ -38,7 +38,8 @@ export const CampaignDetailsView: React.FC = () => {
     navigateTo, 
     goBack, 
     openModal,
-    getDeliverableDeadlineStatus
+    getDeliverableDeadlineStatus,
+    roleConfig
   } = useApp();
 
   const [workStatusFilter, setWorkStatusFilter] = useState<string>('All');
@@ -90,13 +91,15 @@ export const CampaignDetailsView: React.FC = () => {
         </button>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => openModal('add-deliverable', { campaignId: campaign.id, clientId: campaign.clientId })}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#16B296] hover:bg-[#118C76] text-white rounded-lg text-xs font-semibold shadow-xs transition-all"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Deliverable</span>
-          </button>
+          {roleConfig.canCreateDeliverables && (
+            <button
+              onClick={() => openModal('add-deliverable', { campaignId: campaign.id, clientId: campaign.clientId })}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#16B296] hover:bg-[#118C76] text-white rounded-lg text-xs font-semibold shadow-xs transition-all"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Deliverable</span>
+            </button>
+          )}
         </div>
       </div>
 

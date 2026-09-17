@@ -1,0 +1,72 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function myRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    // Mirrors src/utils/permissions.ts ROLE_CONFIGS — keep in sync if roles change.
+    function canManageClients() {
+      return myRole() in ['Account Manager', 'Client Partner'];
+    }
+
+    function canManageCampaigns() {
+      return myRole() in ['Account Manager', 'Creative Director', 'Performance Marketer', 'Client Partner'];
+    }
+
+    function canCreateDeliverables() {
+      return myRole() != 'Client Partner';
+    }
+
+    function canDeleteDeliverables() {
+      return myRole() == 'Account Manager';
+    }
+
+    // users/{userId}: each person can read the roster (needed for assignment dropdowns,
+    // avatars, and team pages) but can only create/update their own profile document.
+    match /users/{userId} {
+      // Own profile can be created/read before email verification (signup flow).
+      // The team roster is only for verified members.
+      allow read: if isVerified() || (isSignedIn() && request.auth.uid == userId);
+      allow create, update: if isSignedIn() && request.auth.uid == userId;
+      allow delete: if false;
+    }
+
+    match /clients/{clientId} {
+      allow read: if isVerified();
+      allow create, update, delete: if isVerified() && canManageClients();
+    }
+
+    match /campaigns/{campaignId} {
+      allow read: if isVerified();
+      allow create, update, delete: if isVerified() && canManageCampaigns();
+    }
+
+    match /deliverables/{deliverableId} {
+      allow read: if isVerified();
+      allow create: if isVerified() && canCreateDeliverables();
+      // Field-level rules (who may change approval vs. work status) are enforced in the
+      // app UI (see permissions.ts); any authenticated teammate may update a deliverable
+      // they can see, matching how work-status updates are meant to be broadly shared.
+      allow update: if isVerified();
+      allow delete: if isVerified() && canDeleteDeliverables();
+    }
+
+    // activities/{activityId}: an append-only audit trail — never edited or deleted.
+    match /activities/{activityId} {
+      allow read: if isVerified();
+      allow create: if isVerified();
+      allow update, delete: if false;
+    }
+  }
+}

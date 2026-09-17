@@ -28,7 +28,8 @@ export const ApprovalsView: React.FC = () => {
     getCampaign, 
     getTeamMember, 
     openModal,
-    updateDeliverableApprovalStatus 
+    updateDeliverableApprovalStatus,
+    roleConfig
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'pending' | 'changes' | 'approved' | 'all'>('pending');
@@ -336,7 +337,7 @@ export const ApprovalsView: React.FC = () => {
 
                       <td className="py-4 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {item.approvalStatus !== 'Approved' && (
+                          {roleConfig.canClientSignOff && item.approvalStatus !== 'Approved' && (
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -352,7 +353,7 @@ export const ApprovalsView: React.FC = () => {
                             </button>
                           )}
 
-                          {item.approvalStatus !== 'Changes Requested' && (
+                          {roleConfig.canClientSignOff && item.approvalStatus !== 'Changes Requested' && (
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();

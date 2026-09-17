@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { ApprovalStatus } from '../types';
 import { X, CheckCircle2, AlertCircle, Sparkles } from 'lucide-react';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 export const ApprovalActionModal: React.FC = () => {
   const { 
@@ -36,6 +37,8 @@ export const ApprovalActionModal: React.FC = () => {
     }
   }, [isOpen, modalContextData, client]);
 
+  useEscapeKey(isOpen, closeModal);
+
   if (!isOpen || !deliverable) return null;
 
   const handleSave = (e: React.FormEvent) => {
@@ -45,8 +48,14 @@ export const ApprovalActionModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150 font-['Montserrat']">
-      <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150 font-['Montserrat']"
+      onClick={closeModal}
+    >
+      <div
+        className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
           <div>

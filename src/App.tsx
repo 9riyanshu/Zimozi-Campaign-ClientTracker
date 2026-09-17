@@ -7,11 +7,13 @@ import { ClientModal } from './components/ClientModal';
 import { CampaignModal } from './components/CampaignModal';
 import { DeliverableModal } from './components/DeliverableModal';
 import { ApprovalActionModal } from './components/ApprovalActionModal';
+import { LoadingScreen } from './components/LoadingScreen';
 
 // Views
 import { LoginView } from './views/LoginView';
 import { SignupView } from './views/SignupView';
 import { ForgotPasswordView } from './views/ForgotPasswordView';
+import { VerifyEmailView } from './views/VerifyEmailView';
 import { DashboardView } from './views/DashboardView';
 import { ClientsView } from './views/ClientsView';
 import { ClientDetailsView } from './views/ClientDetailsView';
@@ -24,8 +26,21 @@ import { TeamView } from './views/TeamView';
 import { ProfileSettingsView } from './views/ProfileSettingsView';
 
 const AppContent: React.FC = () => {
-  const { isAuthenticated, authView, currentView } = useApp();
+  const { isAuthenticated, needsEmailVerification, authView, currentView, authLoading, isDataLoading } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+
+  if (authLoading) {
+    return <LoadingScreen label="Checking your session..." />;
+  }
+
+  if (needsEmailVerification) {
+    return (
+      <>
+        <VerifyEmailView />
+        <ToastContainer />
+      </>
+    );
+  }
 
   if (!isAuthenticated) {
     const renderAuthScreen = () => {
@@ -46,6 +61,10 @@ const AppContent: React.FC = () => {
         <ToastContainer />
       </>
     );
+  }
+
+  if (isDataLoading) {
+    return <LoadingScreen label="Loading your clients, campaigns, and deliverables..." />;
   }
 
   const renderCurrentView = () => {

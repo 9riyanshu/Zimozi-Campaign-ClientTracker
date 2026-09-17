@@ -23,8 +23,9 @@ export const CampaignsView: React.FC = () => {
     navigateTo, 
     getClient, 
     getTeamMember, 
-    calculateCampaignProgress, 
-    openModal 
+    calculateCampaignProgress,
+    openModal,
+    roleConfig
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -72,13 +73,15 @@ export const CampaignsView: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={() => openModal('add-campaign')}
-          className="flex items-center gap-1.5 px-4 py-2 bg-[#16B296] hover:bg-[#118C76] text-white rounded-xl text-xs font-semibold shadow-sm shadow-[#16B296]/20 transition-all self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Create Campaign</span>
-        </button>
+        {roleConfig.canManageCampaigns && (
+          <button
+            onClick={() => openModal('add-campaign')}
+            className="flex items-center gap-1.5 px-4 py-2 bg-[#16B296] hover:bg-[#118C76] text-white rounded-xl text-xs font-semibold shadow-sm shadow-[#16B296]/20 transition-all self-start sm:self-auto"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create Campaign</span>
+          </button>
+        )}
       </div>
 
       {/* Search & Filter Controls */}

@@ -30,8 +30,9 @@ export const DeliverablesView: React.FC = () => {
     getClient, 
     getCampaign, 
     getTeamMember, 
-    openModal, 
-    getDeliverableDeadlineStatus 
+    openModal,
+    getDeliverableDeadlineStatus,
+    roleConfig
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -121,13 +122,15 @@ export const DeliverablesView: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={() => openModal('add-deliverable')}
-          className="flex items-center gap-1.5 px-4 py-2 bg-[#16B296] hover:bg-[#118C76] text-white rounded-xl text-xs font-semibold shadow-sm shadow-[#16B296]/20 transition-all self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add Deliverable</span>
-        </button>
+        {roleConfig.canCreateDeliverables && (
+          <button
+            onClick={() => openModal('add-deliverable')}
+            className="flex items-center gap-1.5 px-4 py-2 bg-[#16B296] hover:bg-[#118C76] text-white rounded-xl text-xs font-semibold shadow-sm shadow-[#16B296]/20 transition-all self-start sm:self-auto"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Deliverable</span>
+          </button>
+        )}
       </div>
 
       {/* Multi-Filter Bar */}
